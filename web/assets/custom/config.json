@@ -1,0 +1,10 @@
+{
+  "_说明": "个人部署配置示例。改包名/签名/通道请见 CUSTOMIZE 文档。",
+  "channel": "custom",
+  "author": "你的名字",
+  "repo": "https://github.com/你的账号/hex",
+  "updateUrl": "https://你的域名/hex-update",
+  "features": {
+    "keepOfficialUpstream": true
+  }
+}
