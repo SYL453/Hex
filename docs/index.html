@@ -1026,7 +1026,7 @@ body { margin: 0; padding: 0; height: 100%; width: 100%; background: #111; font-
 .update-dialog .upd-card { background: var(--surface); border-radius: 22px; width: 100%; max-width: 340px; padding: 22px 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.4); }
 .update-dialog .upd-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
 .update-dialog .upd-ver { font-size: 12.5px; color: var(--sub); margin-bottom: 14px; }
-.update-dialog .upd-notes { font-size: 13.5px; line-height: 1.65; color: var(--text); white-space: pre-wrap; margin-bottom: 18px; max-height: 220px; overflow-y: auto; }
+.update-dialog .upd-notes { font-size: 13px; line-height: 1.6; color: var(--text); white-space: pre-wrap; margin-bottom: 18px; max-height: 46vh; overflow-y: auto; }
 .update-dialog .upd-progress { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-bottom: 14px; display: none; }
 .update-dialog .upd-progress > i { display: block; height: 100%; width: 0; background: var(--primary); border-radius: 4px; transition: width .2s; }
 /* ===== 社区（X / 推特风格）===== */
@@ -3241,6 +3241,12 @@ body::-webkit-scrollbar,
 .phone .manual-reply-wrap { display: flex; justify-content: center; padding: 10px 0 4px; }
 .phone .manual-reply-wrap .btn { min-width: 120px; }
 
+
+/* —— 正在播放页：推给 TA —— */
+.phone .ph-share { display: inline-block; white-space: nowrap; font-size: 12.5px; line-height: 1; padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,.22); color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.phone .ph-right { flex: 0 0 auto; min-width: 64px; display: flex; justify-content: flex-end; }
+.phone .ph-share:active { opacity: .7; }
+
 </style>
 <link rel="stylesheet" href="custom/custom.css">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3265,6 +3271,7 @@ body::-webkit-scrollbar,
   <div class="toast-root" id="toastRoot"></div>
   <input type="file" id="fileInput" hidden>
   <input type="file" id="mediaInput" accept="image/*,audio/*" hidden>
+  <input type="file" id="docInput" accept=".txt,.md,.markdown,.json,text/plain,application/json" hidden>
   <script>
 (function () {
   'use strict';
@@ -3411,7 +3418,7 @@ body::-webkit-scrollbar,
 
   var KEY = 'taiji_phone_v8';
   // 应用内更新的版本号与官方更新服务器（烧进安装包，用户装完自动生效）
-  var APP_VERSION_CODE = 130;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
+  var APP_VERSION_CODE = 131;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
   var DEFAULT_UPDATE_URL = 'https://syl453.github.io/hex-update';   // 官方更新服务器
 
   /* ============================================================
@@ -4337,6 +4344,14 @@ body::-webkit-scrollbar,
     try { trNode(ov); } catch (e) {}
   }
   function closeSheet() { var ov = $('.overlay'); if (ov) ov.remove(); }
+  /* 不透明的底部面板：主题的玻璃拟态会让背后文字透出来，导入确认这类列表需要实底色 */
+  function sheetSolid(html) {
+    sheet(html);
+    try {
+      var s = document.querySelector('#phone .overlay .sheet');
+      if (s) s.style.background = 'var(--surface)';
+    } catch (e) {}
+  }
 
   // 右侧永远留一个槽位（哪怕没有按钮），否则标题会被左边的返回键顶偏、不在正中间
   function head(title, right) {
@@ -4419,6 +4434,18 @@ body::-webkit-scrollbar,
       case 'lockkey': lockKey(t.getAttribute('data-k')); break;
       case 'chat-open': openChat(t.getAttribute('data-id')); break;
       case 'chat-send': send(); break;
+      case 'doc-persona': pickDoc('persona'); break;
+      case 'doc-world': pickDoc('world'); break;
+      case 'doc-import-go': docImportGo(); break;
+      case 'music-share-char': musicShareToChar(); break;
+      case 'chat-nudge-char': {
+        if (!chatCur) break;
+        if (!(S.apiConfig && S.apiConfig.key)) { toast('请先在「设置 → 接口」配置 Key'); break; }
+        closeSheet();
+        toast('等 TA 想一句…');
+        sendProactiveTo(chatCur, function () { toast('TA 这次没想好说什么'); });
+        break;
+      }
       case 'chat-manual-reply': {
         var _mcid = t.getAttribute('data-v') || '';
         var _mc2 = (charById && _mcid) ? charById(_mcid) : chatCur;
@@ -8184,6 +8211,7 @@ function notebookWidgetHTML(w) {
       { icon: licon('image'), name: '照片', a: 'chat-image' },
       { icon: licon('file'), name: '文件', a: 'chat-file' },
       { icon: licon('sparkle'), name: '生成一张', a: 'chat-genimg' },
+      { icon: licon('reply'), name: '让 TA 先说', a: 'chat-nudge-char' },
       { icon: licon('phone'), name: '语音通话', a: 'voice-call-real' },
       { icon: licon('video'), name: '视频通话', a: 'video-call-real' },
       { icon: licon('map'), name: '位置', a: 'chat-send-location' },
@@ -11998,6 +12026,7 @@ function pinChatBottom(force) {
     if (send) send.style.display = 'none';
     if (chatCur.blocked) { tryMend(text); return; }
     chatActiveAt = Date.now();
+    if (chatCur) chatCur.lastTalkAt = chatCur.lastTalkAt || Date.now();
     var q = chatCur.quote || null;
     chatCur.quote = null;
     chatCur.history.push({ who:'me', text:text, time:fmtTime(now()), type:'text', quote:q });
@@ -12085,6 +12114,7 @@ function pinChatBottom(force) {
   function sendSticker(s) {
     closeSheet(); if (!chatCur) return;
     chatCur.history.push({ who:'me', text:s, time:fmtTime(now()), type:'sticker' });
+    chatCur.stolenStickers = (chatCur.stolenStickers || []).concat([s]).slice(-12);
     appendM('me', s, 'sticker'); react('(表情)');
   }
   function openStickers() {
@@ -13033,6 +13063,7 @@ function pinChatBottom(force) {
   }
   function react(text) {
     var c = chatCur; if (!c) return;
+    try { cheerTipsFor(c); } catch (e) {}
     if (c.isHelper) {
       var _ans = helperAnswer(text);
       typingThen(function () {
@@ -13372,7 +13403,10 @@ function pinChatBottom(force) {
     closeCtxMenu();
     suppressClickUntil = Date.now() + 400;
     var items = CTX_ITEMS.slice();
-    items.unshift({ k: 'recall', icon: licon('undo'), label: '撤回' });   // 撤回：自己的消息就是自己撤回，对方的消息就是对方撤回
+    items.unshift({ k: 'recall', icon: licon('undo'), label: '撤回' });
+    if (r.h.who === 'ai' && r.h.type === 'sticker') {
+      items.unshift({ k: 'steal', icon: licon('image'), label: '偷走表情' });
+    }   // 撤回：自己的消息就是自己撤回，对方的消息就是对方撤回
     var bd = document.createElement('div');
     bd.className = 'wx-ctx-backdrop'; bd.id = 'wxCtxBackdrop'; bd.setAttribute('data-a', 'ctx-close');
     var menu = document.createElement('div');
@@ -13400,6 +13434,7 @@ function pinChatBottom(force) {
     menu.style.top = Math.round(top) + 'px';
   }
   function msgCtx(kind, mi) {
+    if (kind === 'steal') { stealSticker(mi); return; }
     var r = msgAt(mi);
     closeCtxMenu();
     if (!r) return;
@@ -13437,6 +13472,15 @@ function pinChatBottom(force) {
       r.c.history[r.mi] = { who:'ai', text: nm + '撤回了一条消息', time:r.h.time, type:'action', recall:true, recallText:t };
     }
     closeSheet(); render(); save(); toast('已撤回');
+    if (r.h.who === 'me' && t && Math.random() < 0.45) {
+      var _rc = r.c;
+      setTimeout(function () {
+        if (!_rc || view.name !== 'chat_window') return;
+        var line = pick(['你刚才发了什么？我还没看到就没了。', '咦，消息怎么消失了？', '撤回了什么呀，说给我听听。']);
+        _rc.history.push({ who:'ai', text: line, time: fmtTime(now()), type:'text' });
+        appendM('ai', line, 'text'); save();
+      }, 5000 + Math.random() * 8000);
+    }
   }
   function msgDelete(v) { var r = msgAt(v); if (!r) return; r.c.history.splice(r.mi, 1); closeSheet(); render(); save(); }
   function msgForward(v) { var r = msgAt(v); closeSheet(); forwardSheet([String(r.h.text || '')], false); }
@@ -13717,6 +13761,175 @@ function pinChatBottom(force) {
     proactiveComputeGap(c);
   }
 
+
+  /* ============================================================
+   * 趣味互动 v1
+   * 目标：让聊天有「真实感的小意外」，但永远给情绪价值，不抱怨、不指责
+   * ============================================================ */
+  function hourNow() { var d = new Date(); return d.getHours() + d.getMinutes() / 60; }
+  function isLateNight() { var h = hourNow(); return h < 5 || h >= 23; }
+  function dayKeyNow() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function daysBetween(a, b) { return Math.floor((b - a) / 86400000); }
+
+  /* 称呼：关系越深，叫得越亲（写进提示词，不硬改界面文字） */
+  function petNameForUser(c) {
+    var r = (c && c.relation != null) ? c.relation : 3;
+    if (r >= 9) return '宝贝';
+    if (r >= 7) return '亲爱的';
+    if (r >= 5) return '你';
+    return '你';
+  }
+
+  /* 久别重逢分级：1 / 3 / 7 / 30 天，各给不同温度的开口 */
+  var REUNION_TIERS = [
+    { d: 30, lines: ['好久没见到你了，最近还好吗？', '感觉过了很久。我把之前的事又想了想。'] },
+    { d: 7,  lines: ['有一阵子没聊了，你最近忙什么？', '忽然想起你，就来找你说说话。'] },
+    { d: 3,  lines: ['好几天没听到你的消息了。', '这几天你先忙，我一直都在。'] },
+    { d: 1,  lines: ['今天过得怎么样？', '一天没说话，有点想你了。'] }
+  ];
+  function reunionTierFor(days) {
+    for (var i = 0; i < REUNION_TIERS.length; i++) if (days >= REUNION_TIERS[i].d) return REUNION_TIERS[i];
+    return null;
+  }
+
+  /* A1 偷表情：把角色发过的表情收进自己的表情库 */
+
+  /* 把「凌晨 / 久别 / 称呼」这些状态写成提示词，交给模型自然表达 */
+  var _cheerCache = {};
+  function cheerTipsFor(c) {
+    if (!c) return '';
+    var tips = [];
+    if (isLateNight()) {
+      tips.push('现在是深夜，对方还没睡。你有点心疼，语气放软，不要抱怨、不要催他睡觉、不要讲道理。');
+    }
+    var lastTalk = c.lastTalkAt || 0;
+    if (lastTalk) {
+      var dd = daysBetween(lastTalk, Date.now());
+      var tier = reunionTierFor(dd);
+      var k = dayKeyNow() + ':' + c.id;
+      if (tier && dd >= 1 && _cheerCache[k] !== dd) {
+        _cheerCache[k] = dd;
+        tips.push('你们已经 ' + dd + ' 天没说话了。先自然地提一句这段空白，不要责怪对方，也不要说「我一直在等你」这种苦情台词。');
+      }
+    }
+    /* E1 纪念日：认识满 100 / 365 / 730 天，自然提一句 */
+    try {
+      var since = c.createdAt || 0;
+      if (since) {
+        var dn = daysBetween(since, Date.now());
+        if (dn === 100 || dn === 365 || dn === 730 || dn === 1000) {
+          var mk = 'anniv:' + c.id + ':' + dn;
+          if (_cheerCache[mk] !== 1) {
+            _cheerCache[mk] = 1;
+            tips.push('今天正好是你们认识第 ' + dn + ' 天。可以很自然地提一句，不要煽情，像随口想起。');
+          }
+        }
+      }
+    } catch (e) {}
+    /* E2 提旧事：从长期记忆里挑一件，问问后来怎么样了 */
+    try {
+      var mem = (c.mem || []).filter(function (m) { return m && m.t; });
+      if (mem.length && Math.random() < 0.45) {
+        var one = mem[Math.floor(Math.random() * mem.length)];
+        tips.push('你记得这件事：' + String(one.t).slice(0, 60) + '。可以顺口问一句后来怎么样了。');
+      }
+    } catch (e) {}
+    tips.push('称呼建议：按你们现在的关系，可以叫对方「' + petNameForUser(c) + '」。');
+    c._cheerTips = tips.join('\n');
+    return c._cheerTips;
+  }
+
+
+  /* B4 已读不回：TA 上一条发出超过 30 分钟还没等到回复，偶尔轻轻问一句
+     只用一次（3 小时内不重复），而且永远不指责 */
+  var _silenceAt = 0;
+
+  /* D1 推歌给 TA：把当前播放的歌发给角色，有接口就让他真回一句，没接口用一句温柔的兜底 */
+  function musicShareToChar() {
+    var tr = (S.music && S.music.playing) ? trackById(S.music.playing) : null;
+    if (!tr) { toast('先放一首歌'); return; }
+    var pool = (S.chars || []).filter(function (c) { return !c.isGroup && !c.isHelper && !c.blocked; });
+    if (!pool.length) { toast('先加个角色吧'); return; }
+    var c = charById(S.music.togetherCharId) || pool[0];
+    var line = '🎵 《' + (tr.name || '这首歌') + '》';
+    c.history.push({ who:'me', text: line, time: fmtTime(now()), type:'text' });
+    save();
+    if (view.name === 'chat_window' && chatCur && chatCur.id === c.id) appendM('me', line, 'text');
+    toast('已推给 ' + dispName(c));
+    var fallback = '这首我也喜欢，一起听吧。';
+    if (S.apiConfig && S.apiConfig.key) {
+      var sys = '你在扮演「' + c.name + '」。人设：' + (c.persona || '自然随和') + '\n';
+      sys += '对方刚推给你一首歌：' + (tr.name || '') + (tr.artist ? ' - ' + tr.artist : '') + '。\n';
+      sys += '像真人那样回一两句：可以说听完的感觉、联想到的场景，或者约好一起听。不要点评音乐专业知识。';
+      apiChat([{ role:'system', content: sys }, { role:'user', content: '（收到了这首歌）' }], { temperature: 0.9 })
+        .then(function (txt) {
+          var s = String(txt || '').trim();
+          if (!s) return;
+          c.history.push({ who:'ai', text: s, time: fmtTime(now()), type:'text' });
+          save();
+          if (view.name === 'chat_window' && chatCur && chatCur.id === c.id) appendM('ai', s, 'text');
+          else c.unread = (c.unread || 0) + 1;
+        }).catch(function () {});
+    } else {
+      setTimeout(function () {
+        c.history.push({ who:'ai', text: fallback, time: fmtTime(now()), type:'text' });
+        save();
+        if (view.name === 'chat_window' && chatCur && chatCur.id === c.id) appendM('ai', fallback, 'text');
+        else c.unread = (c.unread || 0) + 1;
+      }, 1200);
+    }
+  }
+
+  function readSilenceTick() {
+    if (!(S.apiConfig && S.apiConfig.key)) return;
+    if (Date.now() - _silenceAt < 3 * 3600000) return;
+    if (view.name === 'chat_window') return;
+    var pool = (S.chars || []).filter(function (c) { return !c.isGroup && !c.isHelper && !c.blocked; });
+    if (!pool.length) return;
+    var c = pick(pool);
+    if (charState(c).key === 'asleep') return;
+    var hist = c.history || [];
+    if (!hist.length) return;
+    var last = hist[hist.length - 1];
+    if (!last || last.who !== 'ai') return;
+    if (Date.now() - (c.lastTalkAt || 0) < 30 * 60000) return;
+    if (Math.random() < 0.6) return;
+    _silenceAt = Date.now();
+    var line = pick(['在忙吗？不急，看到再回我。', '刚才那条你看到啦？', '没什么事，就是想问你一句。']);
+    c.history.push({ who:'ai', text: line, time: fmtTime(now()), type:'text' });
+    c.unread = (c.unread || 0) + 1;
+    save();
+    if (view.name === 'chat_window' && chatCur && chatCur.id === c.id) appendM('ai', line, 'text');
+  }
+
+  function stealSticker(mi) {
+    var r = msgAt(mi);
+    if (!r) { closeCtxMenu(); return; }
+    var s = String(r.h.text || '').trim();
+    closeCtxMenu();
+    if (!s) return;
+    S.stickers = S.stickers || [];
+    var exists = S.stickers.some(function (x) { return (typeof x === 'string' ? x : (x && (x.s || x.emoji))) === s; });
+    if (exists) { toast('这个表情你已经有了'); return; }
+    var sample = S.stickers[0];
+    if (sample && typeof sample === 'object') S.stickers.push({ s: s, emoji: s });
+    else S.stickers.push(s);
+    save();
+    toast('已收进你的表情库');
+    /* 有概率被 TA 发现（纯随机，不看好感度） */
+    if (Math.random() < 0.35) {
+      var cid = r.c.id;
+      setTimeout(function () {
+        var c = charById(cid);
+        if (!c || view.name !== 'chat_window') return;
+        var line = pick(['诶…你刚才是不是偷了我的表情？', '等等，那个表情怎么跑你那儿去了', '被我看见了吧，偷得还挺快']);
+        c.history.push({ who:'ai', text: line, time: fmtTime(now()), type:'text' });
+        appendM('ai', line, 'text');
+        save();
+      }, 3000 + Math.random() * 5000);
+    }
+  }
+
   function proactiveTick() {
     if (S.game && S.game.currentMode === 'OFFLINE_DATE') return;
     if (!S.settings.proactive) return;
@@ -13725,6 +13938,7 @@ function pinChatBottom(force) {
     if (!(S.chars || []).length) return;
     circadianTick();   // 顺手处理"醒了补消息 / 醒着才发动态"
     healthRemindTick();   // 饭点提醒（只在饭点窗口，一天每顿一次）
+    try { readSilenceTick(); } catch (e) {}
     // 后台不发：记一笔，回前台补 1 条
     try { if (document.hidden) { _proactivePending = true; return; } } catch (e) {}
     if (proactiveQuietNow()) return;                    // 静默时段（可在设置里关）
@@ -13814,6 +14028,7 @@ function pinChatBottom(force) {
     sys += healthBlock(c);
     sys += calBlock(c);
     sys += userActionBlock(c);
+    if (c._cheerTips) sys += '【状态提示】\n' + c._cheerTips + '\n';
     sys += '当前时间：' + clockStr() + clockHint() + '。';
     if (last) sys += '你们最近一条是' + (last.who === 'me' ? '对方' : '你') + '说的：「' + String(last.text || '').slice(0, 40) + '」。';
     else sys += '你们还没聊过。';
@@ -13927,7 +14142,9 @@ function pinChatBottom(force) {
              : section(' 人设背景', '这个世界的人、地方、往事和身份。', bg);
     return head('世界书') +
       '<div class="card soft"><p class="muted">世界书写给<b>你的角色</b>，分两类：<b>人设背景</b>（世界观/身份/往事）、<b>回复方式</b>（语气/称呼/口头禅）。每条可<b>绑定指定角色</b>（互不串联），也能放进<b>文件夹</b>自由组合启用。</p></div>' +
-      tabs + '<button class="btn primary block" data-a="world-new">＋ 新增一条世界书</button>' + body;
+      tabs +
+      '<button class="btn primary block" data-a="world-new">＋ 新增一条世界书</button>' +
+      '<button class="btn block" data-a="doc-world" style="margin-top:10px">从文档导入（txt / md / json）</button>' + body;
   };
   /* 新增/编辑：先选分类，再选绑定角色，最后写内容 */
   var worldDraft = { kind: 'bg', charIds: [] };
@@ -14630,7 +14847,8 @@ function pinChatBottom(force) {
       '</div>' +
       '<div class="card"><h3>人设</h3>' +
         '<p class="muted" style="font-size:12px;margin:0 0 12px;line-height:1.7">写得越具体，TA 越像你想象的样子。也可以粘贴一整段人设，让 Hex 自动识别分类填好。</p>' +
-        '<button class="btn block" data-a="persona-auto" style="margin-bottom:12px"> 粘贴完整人设，自动识别分类</button>' +
+        '<button class="btn block" data-a="persona-auto" style="margin-bottom:10px"> 粘贴完整人设，自动识别分类</button>' +
+        '<button class="btn block" data-a="doc-persona" style="margin-bottom:12px"> 从文档导入（txt / md / json）</button>' +
         personaField('个人资料', 'chProfile', val('pProfile'), '如：冷淡但心软，说话很短，讨厌被敷衍，习惯用「嗯」开头', 96) +
         personaField('个人外貌', 'chLooks', val('pLooks'), '如：银灰色短发，常穿黑色卫衣，左手有疤', 56) +
         personaField('个人喜好', 'chLikes', val('pLikes'), '如：喜欢雨天、黑咖啡、深夜散步；讨厌吵闹和香菜', 56) +
@@ -14681,6 +14899,177 @@ function pinChatBottom(force) {
     };
   }
   /* 粘贴完整人设，自动识别分类填入（离线关键词 + 有接口时用 AI 提升精度） */
+
+  /* ============================================================
+   * 文档导入：人物设定 / 世界书
+   * 支持 .txt / .md / .json；先解析成条目，再让用户确认后入库
+   * ============================================================ */
+  var _docBuf = { mode: '', name: '', items: [] };
+
+  function pickDoc(mode) {
+    var el = document.getElementById('docInput');
+    if (!el) { toast('当前环境不支持选文件'); return; }
+    el.value = '';
+    el.onchange = function () {
+      var f = el.files && el.files[0];
+      if (!f) return;
+      if (f.size > 2 * 1024 * 1024) { toast('文件太大了（上限 2 MB）'); return; }
+      var r = new FileReader();
+      r.onload = function () {
+        var text = String(r.result || '');
+        try {
+          if (mode === 'persona') docReadPersona(text, f.name);
+          else docReadWorld(text, f.name);
+        } catch (e) { toast('解析失败：' + (e && e.message ? e.message : '未知错误')); }
+      };
+      r.onerror = function () { toast('文件读取失败'); };
+      r.readAsText(f, 'utf-8');
+    };
+    el.click();
+  }
+
+  /* —— 世界书：把一段文本/JSON 拆成多条 —— */
+  function docReadWorld(text, fname) {
+    var raw = String(text || '').replace(/\r\n/g, '\n').trim();
+    if (!raw) { toast('文件是空的'); return; }
+    var items = [];
+    if (/^[\[{]/.test(raw)) {
+      try {
+        var j = JSON.parse(raw);
+        var arr = Array.isArray(j) ? j
+                : Array.isArray(j.entries) ? j.entries
+                : Array.isArray(j.world) ? j.world
+                : Array.isArray(j.worldBook) ? j.worldBook : null;
+        if (arr) {
+          arr.forEach(function (e) {
+            if (typeof e === 'string') { if (e.trim()) items.push({ title: '', content: e.trim(), kind: 'bg' }); }
+            else if (e && typeof e === 'object') {
+              var ct = String(e.content || e.text || e.body || e.desc || '').trim();
+              if (ct) items.push({ title: String(e.title || e.name || '').trim(), content: ct, kind: e.kind === 'style' ? 'style' : 'bg' });
+            }
+          });
+        }
+      } catch (e) {}
+    }
+    if (!items.length) {
+      var parts = raw.split(/\n(?=#{1,3}\s)/);
+      if (parts.length < 2) parts = raw.split(/\n\s*\n+/);
+      parts.forEach(function (p) {
+        var s = String(p || '').trim();
+        if (!s) return;
+        var m = s.match(/^#{1,3}\s*(.+?)\n([\s\S]*)$/);
+        if (m) items.push({ title: m[1].trim(), content: m[2].trim(), kind: 'bg' });
+        else {
+          var head = s.split('\n')[0].replace(/^[#*\-\s]+/, '').trim();
+          items.push({ title: head.slice(0, 20), content: s, kind: 'bg' });
+        }
+      });
+    }
+    items = items.filter(function (x) { return String(x.content || '').trim(); }).slice(0, 200);
+    if (!items.length) { toast('没识别出可导入的条目'); return; }
+    _docBuf = { mode: 'world', name: fname || '', items: items };
+    docImportSheet();
+  }
+
+  /* —— 人物设定 —— */
+  function docReadPersona(text, fname) {
+    var raw = String(text || '').replace(/\r\n/g, '\n').trim();
+    if (!raw) { toast('文件是空的'); return; }
+    var o = null;
+    if (/^[\[{]/.test(raw)) {
+      try {
+        var j = JSON.parse(raw);
+        if (Array.isArray(j)) j = j[0];
+        if (j && typeof j === 'object') o = j;
+      } catch (e) {}
+    }
+    if (o) {
+      var map = {
+        pGender: o.pGender || o.gender || o['性别'] || '',
+        pAge: o.pAge || o.age || o['年龄'] || '',
+        pProfile: o.pProfile || o.profile || o['个人资料'] || o['性格'] || '',
+        pLooks: o.pLooks || o.looks || o['个人外貌'] || o['外貌'] || '',
+        pLikes: o.pLikes || o.likes || o['个人喜好'] || o['喜好'] || '',
+        pBg: o.pBg || o.bg || o['个人背景'] || o['背景'] || ''
+      };
+      var any = false;
+      Object.keys(map).forEach(function (k) { if (String(map[k] || '').trim()) any = true; });
+      if (any) {
+        _docBuf = { mode: 'persona-json', name: fname || '', items: [{ fields: map }] };
+        docImportSheet();
+        return;
+      }
+    }
+    /* 纯文本：交给已有的「自动识别分类」 */
+    personaAutoSheet(raw);
+    setTimeout(function () {
+      var box = document.getElementById('personaAutoBox');
+      if (box) box.value = raw;
+      toast('已读入 ' + (fname || '文档') + '，点「识别并填入」');
+    }, 60);
+  }
+
+  /* —— 导入确认面板 —— */
+  function docImportSheet() {
+    var b = _docBuf, items = b.items || [];
+    if (b.mode === 'persona-json') {
+      var f = items[0].fields, LABEL = { pGender: '性别', pAge: '年龄', pProfile: '个人资料', pLooks: '个人外貌', pLikes: '个人喜好', pBg: '个人背景' };
+      var rows = Object.keys(LABEL).filter(function (k) { return String(f[k] || '').trim(); }).map(function (k) {
+        return '<div class="row" style="align-items:flex-start"><div class="body"><div class="t">' + LABEL[k] + '</div>' +
+               '<div class="s" style="white-space:pre-wrap">' + esc(String(f[k]).slice(0, 120)) + '</div></div></div>';
+      }).join('');
+      sheetSolid('<h3>导入人物设定</h3>' +
+        '<p class="muted" style="font-size:12px;line-height:1.6;margin:8px 0">从 ' + esc(b.name || '文档') + ' 读到这些字段，确认后会填入人设。</p>' +
+        '<div class="card" style="max-height:46vh;overflow:auto;padding:4px 16px">' + (rows || '<p class="muted">没有可用字段</p>') + '</div>' +
+        '<div class="chips" style="margin-top:14px"><button class="btn primary" data-a="doc-import-go">填入人设</button><button class="btn" data-a="sheet-close">取消</button></div>');
+      return;
+    }
+    var preview = items.slice(0, 40).map(function (x, i) {
+      return '<div class="row" style="align-items:flex-start;border:0;padding:9px 0"><div class="body">' +
+        '<div class="t">' + esc(x.title || ('条目 ' + (i + 1))) + '</div>' +
+        '<div class="s" style="white-space:normal">' + esc(String(x.content).replace(/\s+/g, ' ').slice(0, 56)) + '</div></div></div>';
+    }).join('');
+    sheetSolid('<h3>导入世界书</h3>' +
+      '<p class="muted" style="font-size:12px;line-height:1.6;margin:8px 0">从 <b>' + esc(b.name || '文档') + '</b> 识别到 <b>' + items.length + '</b> 条，全部按「人设背景」导入；导入后可逐条改分类、绑定角色或放进文件夹。</p>' +
+      '<div class="card" style="max-height:46vh;overflow:auto;padding:4px 16px">' + preview +
+        (items.length > 40 ? '<p class="muted" style="padding:8px 0">…还有 ' + (items.length - 40) + ' 条</p>' : '') + '</div>' +
+      '<div class="chips" style="margin-top:14px"><button class="btn primary" data-a="doc-import-go">导入 ' + items.length + ' 条</button><button class="btn" data-a="sheet-close">取消</button></div>');
+  }
+
+  function docImportGo() {
+    var b = _docBuf || { items: [] };
+    if (b.mode === 'persona-json') {
+      var f = (b.items[0] || {}).fields || {};
+      var pre = { ch: 'ch', me: 'me', identity: 'identity' }[view.name === 'identity' ? 'identity' : 'ch'] || 'ch';
+      var box = { pGender: 'Gender', pAge: 'Age', pProfile: 'Profile', pLooks: 'Looks', pLikes: 'Likes', pBg: 'Bg' };
+      Object.keys(box).forEach(function (k) {
+        var el = document.getElementById(pre + box[k]);
+        if (el && String(f[k] || '').trim()) el.value = String(f[k]).trim();
+      });
+      closeSheet();
+      toast('已填入人设，检查无误后点保存');
+      _docBuf = { mode: '', name: '', items: [] };
+      return;
+    }
+    var items = b.items || [];
+    S.worldBook = S.worldBook || [];
+    var n = 0;
+    items.forEach(function (x) {
+      S.worldBook.push({
+        id: uid(),
+        title: x.title || ('导入条目 ' + (S.worldBook.length + 1)),
+        content: x.content,
+        kind: x.kind || 'bg',
+        active: true,
+        folderId: ''
+      });
+      n++;
+    });
+    save(); closeSheet(); rerender();
+    toast('已导入 ' + n + ' 条世界书');
+    _docBuf = { mode: '', name: '', items: [] };
+  }
+
   function personaAutoSheet() {
     sheet('<h3>自动识别人设</h3><p class="muted" style="font-size:12px;line-height:1.6;margin:8px 0">把一整段人设粘贴进来，Hex 会按「性格 / 外貌 / 喜好 / 背景」自动拆开，填到下面的对应位置。</p>' +
       '<textarea id="personaAutoBox" style="width:100%;min-height:150px;margin-top:8px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:13px;line-height:1.6;box-sizing:border-box" placeholder="例如：&#10;银灰色短发，常穿黑色卫衣，左手有疤。&#10;性格冷淡但心软，说话很短，习惯用「嗯」开头。&#10;喜欢雨天和黑咖啡，讨厌吵闹。&#10;和你是大学同学，三年前一起经历过一件事。"></textarea>' +
@@ -17568,7 +17957,7 @@ function pinChatBottom(force) {
       var cur = trackById(S.music.playing);
       var togetherChar = charById(S.music.togetherCharId);
       return '<div class="music-player">' +
-        '<div class="player-header"><div class="back" data-a="music-back">‹</div><div class="title">正在播放</div><div class="ph-right"></div></div>' +
+        '<div class="player-header"><div class="back" data-a="music-back">‹</div><div class="title">正在播放</div><div class="ph-right"><span class="ph-share" data-a="music-share-char">推歌</span></div></div>' +
         '<div class="player-bg" style="background: linear-gradient(135deg, var(--primary), var(--bg))"></div>' +
         '<div class="player-content">' +
           '<div class="cover' + (S.music.paused ? ' paused' : '') + '"><div>' + esc((cur.name || '音').charAt(0)) + '</div></div>' +
