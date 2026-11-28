@@ -3228,6 +3228,12 @@ body::-webkit-scrollbar,
 *::-webkit-scrollbar-thumb, *::-webkit-scrollbar-track, *::-webkit-scrollbar-button,
 *::-webkit-scrollbar-corner { display: none !important; }
 
+
+/* ===== 长按拖拽时不要选中文字 / 不要弹系统菜单 ===== */
+.phone, .phone * { -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.phone input, .phone textarea, .phone [contenteditable="true"] { -webkit-user-select: text !important; -moz-user-select: text !important; user-select: text !important; }
+.phone input::-webkit-selection, .phone textarea::-webkit-selection { background: rgba(120,90,200,.25); }
+
 </style>
 <link rel="stylesheet" href="custom/custom.css">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3398,7 +3404,7 @@ body::-webkit-scrollbar,
 
   var KEY = 'taiji_phone_v8';
   // 应用内更新的版本号与官方更新服务器（烧进安装包，用户装完自动生效）
-  var APP_VERSION_CODE = 128;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
+  var APP_VERSION_CODE = 129;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
   var DEFAULT_UPDATE_URL = 'https://syl453.github.io/hex-update';   // 官方更新服务器
 
   /* ============================================================
@@ -21718,6 +21724,21 @@ function pinChatBottom(force) {
       try { HEX_HOOKS._fire('message', { who: who, text: text, type: type }); } catch (e) {}
       return _hexAppend.apply(this, arguments);
     };
+  } catch (e) {}
+
+  /* —— 禁止长按弹系统菜单（输入框除外）；拖拽组件时不会触发复制粘贴 —— */
+  try {
+    document.addEventListener('contextmenu', function (e) {
+      var el = e.target;
+      if (el && el.closest && el.closest('input, textarea, [contenteditable="true"]')) return;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('selectstart', function (e) {
+      var el = e.target;
+      if (el && el.closest && el.closest('input, textarea, [contenteditable="true"]')) return;
+      e.preventDefault();
+    });
   } catch (e) {}
 
   /* —— PWA：Service Worker（仅 https 环境注册，供 iOS/浏览器离线用）—— */
