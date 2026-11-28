@@ -3234,6 +3234,13 @@ body::-webkit-scrollbar,
 .phone input, .phone textarea, .phone [contenteditable="true"] { -webkit-user-select: text !important; -moz-user-select: text !important; user-select: text !important; }
 .phone input::-webkit-selection, .phone textarea::-webkit-selection { background: rgba(120,90,200,.25); }
 
+
+/* —— 语音转写 —— */
+.phone .wx-transcript { font-size: 12px; color: var(--sub); line-height: 1.55; margin-top: 4px; max-width: 78%; word-break: break-word; }
+/* —— 手动回复按钮 —— */
+.phone .manual-reply-wrap { display: flex; justify-content: center; padding: 10px 0 4px; }
+.phone .manual-reply-wrap .btn { min-width: 120px; }
+
 </style>
 <link rel="stylesheet" href="custom/custom.css">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3404,7 +3411,7 @@ body::-webkit-scrollbar,
 
   var KEY = 'taiji_phone_v8';
   // 应用内更新的版本号与官方更新服务器（烧进安装包，用户装完自动生效）
-  var APP_VERSION_CODE = 129;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
+  var APP_VERSION_CODE = 130;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
   var DEFAULT_UPDATE_URL = 'https://syl453.github.io/hex-update';   // 官方更新服务器
 
   /* ============================================================
@@ -3438,7 +3445,7 @@ body::-webkit-scrollbar,
   function seed() {
     return {
       theme: 'lavender',
-      settings: { lock:true, pin:'1234', unlockMode:'pin', pattern:'0,1,2', proactive:true, aiBlock:true, perception:true, kick:false, offline:false, groupChatter:true, echoUser:true, circadian:true, sleepDefer:true, charMoments:true, blockedReach:true, lockBlood:true, readReceipt:'check', dateAware:'auto', lockNotif:true, charVoice:'sometimes', autoVoice:false, favorMode:true, callMode:'full', albumCompress:true, charSnoop:false, healthAI:true, calAI:true, darkMode:'off' },
+      settings: { lock:true, pin:'1234', unlockMode:'pin', pattern:'0,1,2', proactive:true, aiBlock:true, perception:true, kick:false, offline:false, groupChatter:true, echoUser:true, circadian:true, sleepDefer:true, charMoments:true, blockedReach:true, lockBlood:true, readReceipt:'check', dateAware:'auto', lockNotif:true, charVoice:'sometimes', autoVoice:false, voiceTranscript:false, proactiveBase:45, quietHours:true, favorMode:true, callMode:'full', albumCompress:true, charSnoop:false, healthAI:true, calAI:true, darkMode:'off' },
       me: { name:'我', avatar: DEFAULT_AVATAR, signature: '今天也要慢慢来。', phone: (function(){ var s=['170','171','177','178','179'][Math.floor(Math.random()*5)]; var t=''; for(var i=0;i<8;i++) t+=Math.floor(Math.random()*10); return s+t; })(), persona: '' },
       apiConfig: { url: 'https://api.openai.com/v1', key: '', model: 'gpt-3.5-turbo' },
       mm: { key: '', base: 'https://api.minimax.io', ttsModel: 'speech-2.8-hd', voiceId: 'Chinese (Mandarin)_Lyrical_Voice', voiceEnabled: true, imageEnabled: false, imageModel: 'MiniMax-H3-Image' },
@@ -3553,6 +3560,9 @@ body::-webkit-scrollbar,
     if (typeof out.settings.lockNotif !== 'boolean') out.settings.lockNotif = true;
     if (['off','sometimes','always'].indexOf(out.settings.charVoice) < 0) out.settings.charVoice = 'sometimes';
     if (typeof out.settings.autoVoice !== 'boolean') out.settings.autoVoice = false;
+    if (typeof out.settings.voiceTranscript !== 'boolean') out.settings.voiceTranscript = false;
+    if (typeof out.settings.quietHours !== 'boolean') out.settings.quietHours = true;
+    if (typeof out.settings.proactiveBase !== 'number' || !(out.settings.proactiveBase > 0)) out.settings.proactiveBase = 45;
     if (typeof out.settings.favorMode !== 'boolean') out.settings.favorMode = true;
     if (['full','float'].indexOf(out.settings.callMode) < 0) out.settings.callMode = 'full';
     if (typeof out.settings.albumCompress !== 'boolean') out.settings.albumCompress = true;
@@ -4037,6 +4047,11 @@ body::-webkit-scrollbar,
     if (c.remark == null) c.remark = '';
     if (c.nickname == null) c.nickname = '';
     if (c.showAffection == null) c.showAffection = false;   // 是否显示好感度（默认不显示）
+    if (typeof c.manualReply !== 'boolean') c.manualReply = false;   // 手动回复：发完点按钮才回
+    if (!c.proactive || typeof c.proactive !== 'object') c.proactive = { lastAt: 0, gap: 0, streak: 0, log: [] };
+    if (!Array.isArray(c.proactive.log)) c.proactive.log = [];
+    if (c.mealTimes == null) c.mealTimes = { breakfast: 8, lunch: 12, dinner: 18.5 };
+    if (!c.mealRemind || typeof c.mealRemind !== 'object') c.mealRemind = { date: '', done: [] };
     try { assignPhone(c); } catch (e) {}
     migratePersona(c);
   }
@@ -4404,6 +4419,23 @@ body::-webkit-scrollbar,
       case 'lockkey': lockKey(t.getAttribute('data-k')); break;
       case 'chat-open': openChat(t.getAttribute('data-id')); break;
       case 'chat-send': send(); break;
+      case 'chat-manual-reply': {
+        var _mcid = t.getAttribute('data-v') || '';
+        var _mc2 = (charById && _mcid) ? charById(_mcid) : chatCur;
+        if (!_mc2) break;
+        _mc2.manualReply = !_mc2.manualReply;
+        if (!_mc2.manualReply) hideManualReplyBtn();
+        save(); rerender();
+        toast(_mc2.manualReply ? '已开启：发完消息点「回复」才会回' : '已关闭：恢复自动回复');
+        break;
+      }
+      case 'manual-reply': {
+        var _mc = chatCur; if (!_mc) break;
+        var _mtxt = _mc.lastUserText || '';
+        hideManualReplyBtn();
+        if (_mtxt) { try { react(_mtxt); } catch (e) {} }
+        break;
+      }
       case 'mp-pick': { var _f = $('#momentImage'); if (_f) _f.click(); break; }
       case 'open-drawer': openDrawer(); break;
       case 'contact-tab': contactTab = v; rerender(); break;
@@ -5133,6 +5165,15 @@ body::-webkit-scrollbar,
         S.mm.ttsModel = ($('#mmModel') ? $('#mmModel').value : '').trim() || 'speech-2.8-hd';
         save(); try { closeSheet(); } catch (e) {}
         toast(S.mm.key ? '已保存 MiniMax 配置' : '已清空 MiniMax Key');
+        break;
+      }
+      case 'proactive-base-save': {
+        var _pb = parseInt($('#proBase') ? $('#proBase').value : '', 10);
+        if (isNaN(_pb)) { toast('请输入数字'); break; }
+        _pb = Math.max(15, Math.min(180, _pb));
+        S.settings.proactiveBase = _pb;
+        (S.chars || []).forEach(function (c) { try { if (c.proactive) proactiveComputeGap(c); } catch (e) {} });
+        save(); rerender(); toast('基础间隔已设为 ' + _pb + ' 分钟');
         break;
       }
       case 'voice-rate': S.settings.charVoice = v; save(); rerender(); toast(v === 'off' ? 'TA 不再发语音' : (v === 'always' ? 'TA 都用语音回' : 'TA 偶尔发语音')); break;
@@ -8713,7 +8754,8 @@ function notebookWidgetHTML(w) {
       var _vnow = (isMe && !mmKeyOk() && !h.text && !h.audio) ? '<span class="wx-vnow">未识别</span>' : '';
       body = '<div class="wx-bubble wx-voice" data-a="voice-play" data-mi="' + mi + '">' + licon('speaker') +
         '<span class="wx-wave"><i></i><i></i><i></i><i></i></span>' +
-        '<span class="wx-vsec">' + (h.duration || 1) + "''</span>" + _vnow + '</div>';
+        '<span class="wx-vsec">' + (h.duration || 1) + "''</span>" + _vnow + '</div>' +
+        ((!isMe && h.text && S.settings && S.settings.voiceTranscript) ? '<div class="wx-transcript">' + esc(h.text) + '</div>' : '');
     } else if (h.type === 'file') {
       var _fileTxt = (h.text && h.text.length > 60) ? esc(h.text.slice(0, 60)) + '…' : esc(h.text || '');
       body = '<div class="filecard"><span class="file-ico">📄</span><div class="file-main"><div class="file-name">' + esc(h.name || '文件') + '</div>' +
@@ -9679,28 +9721,36 @@ function pinChatBottom(force) {
       '绝不要说"根据健康记录""数据显示"这类元信息。' + ((hh2 >= 23 || hh2 < 5) ? '现在是深夜，别用白天的精神头催人。' : '') + '\n';
     return s;
   }
+  /* 饭点提醒 v2：只按角色自己的 mealTimes（默认 早8 / 午12 / 晚18:30），
+     对话里学到新饭点会覆盖；每顿一天只提醒一次，只在饭点前 15 分钟到后 30 分钟的窗口里。 */
   function healthRemindTick() {
     if (!(S.settings && S.settings.healthAI !== false)) return;
-    var h = healthOf();
-    if (!h.enabled || h.remind === false) return;
     if (!(S.apiConfig && S.apiConfig.key)) return;
-    if (Date.now() - (h.lastRemind || 0) < (S.healthRemindFreq || 60) * 60000) return;
-    var hh = new Date().getHours();
-    if (hh < 8 || hh >= 23) return;
-    var w = waterToday(), ms = mealsToday(), need = null;
-    if (ms.length === 0 && hh >= 12) need = '对方今天到现在还没吃饭';
-    else if (w < (h.waterGoal || 2000) * 0.3 && hh >= 11) need = '对方今天水喝得太少了';
-    else {
-      var last = h.meals.length ? h.meals[h.meals.length - 1] : null;
-      if (last && (Date.now() - last.ts) / 3600000 >= 6 && hh >= 13) need = '对方上一餐过去很久了';
-    }
-    if (!need) return;
+    var d = new Date();
+    var hNow = d.getHours() + d.getMinutes() / 60;
+    if (hNow < 6 || hNow >= 23) return;
+    var key = todayKey();
     var pool = (S.chars || []).filter(function (c) { return !c.isGroup && !c.isHelper && !c.blocked; });
     if (!pool.length) return;
     var c = pick(pool);
     if (charState(c).key === 'asleep') return;
-    h.lastRemind = Date.now(); save();
-    healthNudge(c, need);
+    var mt = c.mealTimes || {};
+    var MEALS = [
+      ['breakfast', '早饭', (mt.breakfast == null ? 8 : mt.breakfast)],
+      ['lunch', '午饭', (mt.lunch == null ? 12 : mt.lunch)],
+      ['dinner', '晚饭', (mt.dinner == null ? 18.5 : mt.dinner)]
+    ];
+    if (!c.mealRemind || c.mealRemind.date !== key) c.mealRemind = { date: key, done: [] };
+    for (var i = 0; i < MEALS.length; i++) {
+      var id = MEALS[i][0], label = MEALS[i][1], at = MEALS[i][2];
+      if (c.mealRemind.done.indexOf(id) >= 0) continue;
+      if (hNow >= at - 0.25 && hNow <= at + 0.5) {
+        c.mealRemind.done.push(id);
+        save();
+        healthNudge(c, '现在差不多是' + label + '时间了，自然地问一句对方吃了没');
+        return;
+      }
+    }
   }
   function healthNudge(c, topic) {
     var sys = '你在扮演「' + c.name + '」。\n';
@@ -11543,6 +11593,7 @@ function pinChatBottom(force) {
       '<div class="card" style="padding:6px 18px;margin-bottom:24px">' +
         rr(licon('moon'),'作息时间', 'char-routine', null, (charState(c).key === 'asleep' ? ' ' + charState(c).label : charState(c).label) + ' · ' + (charRoutine(c) ? charRoutine(c).name : '') + ' ›') +
         rr(licon('reply'),'单次回复上限', 'chat-reply-max', null, charReplyMax(c) + ' 句 ›') +
+        rr(licon('clock'),'手动回复', 'chat-manual-reply', c.id, (c.manualReply ? '开 · 发完点按钮才回' : '关 · 自动回复')) +
         rr(licon('eye'),'让 TA 查岗', 'char-checkup') +
         rr(licon('phone'),'反向查手机', 'char-phone') +
         rr(licon('map'),'今天的运动轨迹', 'track-comment') +
@@ -11962,11 +12013,33 @@ function pinChatBottom(force) {
       appendM('ai', note, 'action');
       toast(note.replace(/[（）]/g, ''));
     }
-    queueReact(text);   // 不立刻回复：先等用户把话说完
+    try { proactiveOnUserReply(chatCur); } catch (e) {}
+    if (chatCur && chatCur.manualReply) {
+      chatCur.lastUserText = text;
+      try { showManualReplyBtn(); } catch (e) {}
+    } else {
+      queueReact(text);   // 不立刻回复：先等用户把话说完
+    }
     // 对话里顺手记健康数据（喝了多少水 / 吃了什么）
     try { healthAutoFromText(text); } catch (e) {}
   }
   window.__sendMsg = function () { try { send(); } catch (e) {} };
+  /* 手动回复模式下，最后一条消息下方出现「回复」按钮 */
+  function showManualReplyBtn() {
+    var old = document.getElementById('manualReplyBtn');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var box = $('#msgs'); if (!box) return;
+    var d = document.createElement('div');
+    d.id = 'manualReplyBtn';
+    d.className = 'manual-reply-wrap';
+    d.innerHTML = '<button class="btn primary" data-a="manual-reply">回复</button>';
+    box.appendChild(d);
+    try { box.scrollTop = box.scrollHeight; } catch (e) {}
+  }
+  function hideManualReplyBtn() {
+    var el = document.getElementById('manualReplyBtn');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
   function paySheet(kind) {
     if (!chatCur) return;
     var isT = kind === 'transfer';
@@ -13569,6 +13642,81 @@ function pinChatBottom(force) {
 
   var lastProactiveAt = 0;
   var chatActiveAt = 0;          // 用户最后一次自己说话/进聊天窗口的时间
+  /* ============================================================
+   * 主动消息节奏 v2
+   * 不再用「每日上限」，改用自适应间隔：
+   *   间隔 = 基础(可调) × 人设 × 关系 × 活跃度 × 连击惩罚 × 抖动
+   * ============================================================ */
+  var _proactivePending = false;   // 后台攒着，回前台补发 1 条
+
+  function proactiveBaseMin() {
+    var v = parseFloat(S.settings && S.settings.proactiveBase);
+    if (isNaN(v) || v <= 0) v = 45;
+    return Math.max(15, Math.min(180, v));
+  }
+  function proactivePersonaMul(c) {
+    var p = String((c && c.persona) || '');
+    if (/黏人|粘人|撒娇|依赖|黏着|爱撒娇|很黏/.test(p)) return 0.65;
+    if (/冷淡|高冷|独立|忙碌|工作狂|不爱说话|疏离|安静/.test(p)) return 1.8;
+    if (/温柔|体贴|会照顾|关心/.test(p)) return 0.9;
+    return 1.0;
+  }
+  function proactiveRelationMul(c) {
+    var r = (c && c.relation != null) ? c.relation : 3;
+    r = Math.max(0, Math.min(10, r));
+    return 1.2 - r * 0.045;
+  }
+  function proactiveActivityMul() {
+    var idle = Date.now() - (chatActiveAt || 0);
+    if (idle < 30 * 60000) return 2.0;        // 刚聊过：别打扰
+    if (idle < 2 * 3600000) return 1.3;
+    if (idle > 8 * 3600000) return 0.8;       // 很久没聊：想你了
+    return 1.0;
+  }
+  function proactiveComputeGap(c) {
+    if (!c.proactive) c.proactive = { lastAt: 0, gap: 0, streak: 0, log: [] };
+    var g = proactiveBaseMin() * proactivePersonaMul(c) * proactiveRelationMul(c) * proactiveActivityMul();
+    g = g * (1 + (c.proactive.streak || 0) * 0.3);
+    g = g * (0.85 + Math.random() * 0.3);
+    c.proactive.gap = Math.round(g * 60000);
+    return c.proactive.gap;
+  }
+  function proactiveQuietNow() {
+    if (S.settings && S.settings.quietHours === false) return false;
+    var d = new Date();
+    var h = d.getHours() + d.getMinutes() / 60;
+    return (h >= 23.5 || h < 7);
+  }
+  function proactiveTooSimilar(text, logArr) {
+    var s = String(text || '').replace(/\s+/g, '');
+    if (!s) return true;
+    var head = s.slice(0, 6);
+    var L = logArr || [];
+    var set = {}; for (var a = 0; a < s.length; a++) set[s[a]] = 1;
+    for (var i = Math.max(0, L.length - 8); i < L.length; i++) {
+      var o = String(L[i] || '').replace(/\s+/g, '');
+      if (!o) continue;
+      if (o.slice(0, 6) === head) return true;
+      var hit = 0; for (var b = 0; b < o.length; b++) if (set[o[b]]) hit++;
+      if (hit / Math.max(s.length, o.length) > 0.6) return true;
+    }
+    return false;
+  }
+  /* 每发出一条主动消息：记时间、记内容、算下一次间隔 */
+  function proactiveMarkSent(c, text) {
+    if (!c || !c.proactive) return;
+    c.proactive.lastAt = Date.now();
+    if (text) { c.proactive.log.push(String(text).slice(0, 40)); if (c.proactive.log.length > 12) c.proactive.log.shift(); }
+    proactiveComputeGap(c);
+    save();
+  }
+  /* 用户回了一句：连击归零，恢复活跃 */
+  function proactiveOnUserReply(c) {
+    if (!c || !c.proactive) return;
+    c.proactive.streak = 0;
+    proactiveComputeGap(c);
+  }
+
   function proactiveTick() {
     if (S.game && S.game.currentMode === 'OFFLINE_DATE') return;
     if (!S.settings.proactive) return;
@@ -13576,8 +13724,11 @@ function pinChatBottom(force) {
     if (!(S.apiConfig && S.apiConfig.key)) return;
     if (!(S.chars || []).length) return;
     circadianTick();   // 顺手处理"醒了补消息 / 醒着才发动态"
-    healthRemindTick();   // 健康：该吃饭/该喝水时让角色来关心
-    if (Date.now() - lastProactiveAt < 90000) return;   // 冷却，交给模型决定"要不要发"
+    healthRemindTick();   // 饭点提醒（只在饭点窗口，一天每顿一次）
+    // 后台不发：记一笔，回前台补 1 条
+    try { if (document.hidden) { _proactivePending = true; return; } } catch (e) {}
+    if (proactiveQuietNow()) return;                    // 静默时段（可在设置里关）
+    if (Date.now() - lastProactiveAt < 60000) return;   // 全局最小节流 60 秒
     // 你们正在聊 / 刚聊完，就别插一条主动消息进来（以前会在正常对话中间硬插一句，很出戏）
     if (Date.now() - chatActiveAt < 180000) return;
     if (view.name === 'chat_window') return;
@@ -13612,7 +13763,14 @@ function pinChatBottom(force) {
       maybeOfflineInvite(pick(invPool));
       return;
     }
-    var pool = S.chars.filter(function (c) { return !c.isGroup && !c.isHelper && awakeOnly(c) && c.id !== _dateCharId; });
+    var pool = S.chars.filter(function (c) {
+      if (c.isGroup || c.isHelper || c.blocked || c.id === _dateCharId) return false;
+      if (!awakeOnly(c)) return false;
+      var p = c.proactive || (c.proactive = { lastAt: 0, gap: 0, streak: 0, log: [] });
+      if (!p.gap) proactiveComputeGap(c);
+      if (p.lastAt && Date.now() - p.lastAt < p.gap) return false;   // 还没到它自己的点
+      return true;
+    });
     if (!pool.length) return;
     // 打乱候选：以前只随机挑一个人，只要这个人 [[SKIP]] 就整轮作废、要再等 90 秒，
     // 于是"角色几乎不会主动发消息"。现在一轮里最多试 3 个人，仍然最多只发 1 条。
@@ -13674,6 +13832,7 @@ function pinChatBottom(force) {
         if (!parts.length) { if (onSkip) onSkip(); return; }
         // 记一笔「主动说过什么」，下次不再重复
         c.proactiveLog = (c.proactiveLog || []).concat(parts).slice(-10);
+        try { proactiveMarkSent(c, parts.join(' ')); } catch (e) {}
         // 主动消息也拆成多条、逐条发出去，像真人连着发
         deliverGroupParts(c, parts.map(function (t) { return { sender: null, text: t }; }), function () {
           toast(' ' + (dispName(c)) + '：' + parts[0].slice(0, 16));
@@ -15186,6 +15345,12 @@ function pinChatBottom(force) {
           return '<span class="chip' + (((S.settings && S.settings.charVoice) || 'sometimes') === o[0] ? ' sel' : '') + '" data-a="voice-rate" data-v="' + o[0] + '">' + o[1] + '</span>';
         }).join('') + '</div>' +
         '<div class="row" style="border:0;padding:0;margin-top:12px"><div class="body"><div class="t">语音自动播放</div><div class="s">收到角色语音时自动朗读</div></div><span data-a="toggle" data-v="autoVoice">' + toggleHtml(S.settings.autoVoice === true) + '</span></div>' +
+        '<div class="row" style="border:0;padding:0;margin-top:6px"><div class="body"><div class="t">显示语音文字</div><div class="s">角色发语音时，下面附一行转写</div></div><span data-a="toggle" data-v="voiceTranscript">' + toggleHtml(S.settings.voiceTranscript === true) + '</span></div>' +
+      '</div>' +
+      '<div class="card"><h3>主动消息节奏</h3><p class="muted" style="font-size:12px;margin:0 0 10px">角色会按人设、你们的关系和聊天活跃度自行调整频率，不需要设上限。</p>' +
+        '<div class="field" style="margin-bottom:10px"><label>基础间隔（分钟，15~180）</label><input id="proBase" type="number" min="15" max="180" value="' + (S.settings.proactiveBase || 45) + '" style="width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);outline:none;box-sizing:border-box"></div>' +
+        '<button class="btn block" data-a="proactive-base-save">保存间隔</button>' +
+        '<div class="row" style="border:0;padding:0;margin-top:12px"><div class="body"><div class="t">夜间静默</div><div class="s">23:30 ~ 07:00 不主动打扰</div></div><span data-a="toggle" data-v="quietHours">' + toggleHtml(S.settings.quietHours !== false) + '</span></div>' +
       '</div>' +
       '<div class="card" style="padding:12px 20px"><h3 style="padding:6px 0 6px"> 通话记录</h3>' + (log || '<p class="muted">还没有通话记录。</p>') + '</div>';
   };
@@ -21633,7 +21798,15 @@ function pinChatBottom(force) {
     setInterval(callTick, 25000);
     setInterval(blockedReachTick, 45000);
     setInterval(reminderTick, 30000);
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { refreshEnv(); } catch (e) {} } });
+    document.addEventListener('visibilitychange', function () {
+      try {
+        if (!document.hidden && _proactivePending) {
+          _proactivePending = false;
+          lastProactiveAt = 0;
+          setTimeout(function () { try { proactiveTick(); } catch (e) {} }, 5000);
+        }
+      } catch (e) {}
+      if (!document.hidden) { try { refreshEnv(); } catch (e) {} } });
     // 应用内更新：启动后延迟一段时间静默检查一次（不打扰锁屏）
     if (S.update && S.update.autoCheck !== false) {
       setTimeout(function () { try { checkUpdate(false); } catch (e) {} }, 6000);
