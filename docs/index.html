@@ -3418,7 +3418,7 @@ body::-webkit-scrollbar,
 
   var KEY = 'taiji_phone_v8';
   // 应用内更新的版本号与官方更新服务器（烧进安装包，用户装完自动生效）
-  var APP_VERSION_CODE = 131;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
+  var APP_VERSION_CODE = 132;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
   var DEFAULT_UPDATE_URL = 'https://syl453.github.io/hex-update';   // 官方更新服务器
 
   /* ============================================================
@@ -4438,6 +4438,15 @@ body::-webkit-scrollbar,
       case 'doc-world': pickDoc('world'); break;
       case 'doc-import-go': docImportGo(); break;
       case 'music-share-char': musicShareToChar(); break;
+      case 'voice-ask-go': {
+        var _vb = $('#voiceAskBox');
+        var _vt2 = _vb ? String(_vb.value || '').trim() : '';
+        closeSheet();
+        if (_vt2 && _voiceAskMsg) { _voiceAskMsg.text = _vt2; save(); render(); react(_vt2); }
+        else { react('（对方发来一条语音）'); }
+        _voiceAskMsg = null;
+        break;
+      }
       case 'chat-nudge-char': {
         if (!chatCur) break;
         if (!(S.apiConfig && S.apiConfig.key)) { toast('请先在「设置 → 接口」配置 Key'); break; }
@@ -4488,7 +4497,12 @@ body::-webkit-scrollbar,
       case 'chat-transfer': paySheet('transfer'); break;
       case 'chat-stickers': openStickers(); break;
       case 'sticker-send': sendSticker(t.getAttribute('data-s')); break;
-      case 'sticker-send-img': sendSticker(t.getAttribute('data-s')); break;
+      case 'sticker-send-img': {
+        var _si = parseInt(t.getAttribute('data-i'), 10);
+        var _sv = (S.customStickers || [])[_si];
+        if (_sv) sendSticker(_sv);
+        break;
+      }
       case 'switch-sticker-tab': switchStickerTab(t); break;
       case 'char-new': if (!(S.apiConfig && S.apiConfig.key)) { toast('请先在【智能设置】里配置接口，才能创建角色'); go('quinoa'); } else { editChar(null); } break;
       case 'char-edit': editChar(t.getAttribute('data-id')); break;
@@ -5163,7 +5177,7 @@ body::-webkit-scrollbar,
         var _vmi = parseInt(t.getAttribute('data-mi'), 10);
         var _vh = chatCur && chatCur.history && chatCur.history[_vmi];
         if (_vh && _vh.audio) { try { var _au = new Audio(_vh.audio); _au.play().catch(function () {}); } catch (e) {} }
-        else if (_vh && _vh.text) speak(_vh.text);
+        else if (_vh && _vh.text) speakMM(_vh.text);
         break;
       }
       case 'mm-config': mmConfigSheet(); break;
@@ -11382,6 +11396,18 @@ function pinChatBottom(force) {
     }
     finishVoice();
   };
+
+  /* 语音识别兜底：本机/接口拿不到文字时，让用户补一句，
+     这样角色能正常回应，而不是永远显示「未识别」 */
+  var _voiceAskMsg = null;
+  function voiceAskText(dur, msg) {
+    _voiceAskMsg = msg || null;
+    sheet('<h3>这条语音说了什么？</h3>' +
+      '<p class="muted" style="font-size:12.5px;line-height:1.7;margin:8px 0">这台设备暂时无法自动识别语音。写一句你刚才说的内容，角色就能正常回应；不写也可以，只是 TA 只知道你发了一段 ' + (dur || 1) + '" 的语音。</p>' +
+      '<textarea id="voiceAskBox" placeholder="例如：今天下班好晚，累死了" style="width:100%;min-height:96px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:14px;line-height:1.6;box-sizing:border-box"></textarea>' +
+      '<div class="chips" style="margin-top:12px"><button class="btn primary" data-a="voice-ask-go">发送给 TA</button><button class="btn" data-a="sheet-close">跳过</button></div>');
+  }
+
   function finishVoice() {
     var c = chatCur; if (!c) return;
     var dur = _pendingDur || 1;
@@ -11392,13 +11418,13 @@ function pinChatBottom(force) {
     appendM('me', '', 'voice', dur, null, extra);
     save();
     var url = _recUrl; _recUrl = '';
-    if (!blob) { react('（对方发来一条语音，大约 ' + dur + ' 秒）'); return; }
-    if (!mmKeyOk()) { react('（对方发来一条语音，大约 ' + dur + ' 秒）'); return; }
+    if (!blob || !mmKeyOk()) { voiceAskText(dur, msg); return; }
     mmASR(blob).then(function (txt) {
       msg.text = txt; save();
+      render();
       react(txt || ('（对方发来一条语音，大约 ' + dur + ' 秒）'));
     }).catch(function () {
-      react('（对方发来一条语音，大约 ' + dur + ' 秒）');
+      voiceAskText(dur, msg);
     });
   }
   window.wxInput = function (el) {
@@ -12113,6 +12139,11 @@ function pinChatBottom(force) {
   }
   function sendSticker(s) {
     closeSheet(); if (!chatCur) return;
+    s = String(s || '');
+    if (!s) return;
+    /* 只有 data:image / http(s) 图片、或 8 字以内的 emoji 才当表情；其它（残缺 base64、id）一律拒收，避免大字乱码 */
+    var _okImg = s.indexOf('data:image') === 0 || /^https?:\/\//.test(s) || s.indexOf('blob:') === 0;
+    if (!_okImg && s.length > 8) { toast('这个表情的数据不完整，请重新导入'); return; }
     chatCur.history.push({ who:'me', text:s, time:fmtTime(now()), type:'sticker' });
     chatCur.stolenStickers = (chatCur.stolenStickers || []).concat([s]).slice(-12);
     appendM('me', s, 'sticker'); react('(表情)');
@@ -12123,7 +12154,7 @@ function pinChatBottom(force) {
       '<span class="tab" data-a="switch-sticker-tab" data-v="custom">我的表情</span>' +
       '</div>';
     html += '<div class="sticker-panel" id="panel-emoji">' + S.emojiStickers.map(function(s) { return '<span class="chip" data-a="sticker-send" data-s="' + s + '" style="font-size:24px;padding:8px;background:var(--bg);border-radius:10px;cursor:pointer;margin:4px;display:inline-block">' + s + '</span>'; }).join('') + '</div>';
-    html += '<div class="sticker-panel" id="panel-custom" style="display:none">' + (S.customStickers.length ? S.customStickers.map(function(s) { return '<img src="' + s + '" data-a="sticker-send-img" data-s="' + s + '" style="width:60px;height:60px;object-fit:cover;border-radius:8px;margin:4px;cursor:pointer">'; }).join('') : '<p class="muted">还没有导入表情，点击下方按钮导入</p>') + '</div>';
+    html += '<div class="sticker-panel" id="panel-custom" style="display:none">' + (S.customStickers.length ? S.customStickers.map(function(s, _si) { return '<img src="' + esc(s) + '" data-a="sticker-send-img" data-i="' + _si + '" style="width:60px;height:60px;object-fit:cover;border-radius:8px;margin:4px;cursor:pointer">'; }).join('') : '<p class="muted">还没有导入表情，点击下方按钮导入</p>') + '</div>';
     html += '<button class="btn block" data-a="import-sticker" style="margin-top:16px"> 从本地导入图片</button>';
     html += '<button class="btn block" data-a="sticker-import-url" style="margin-top:8px"> 用链接批量导入</button>';
     sheet(html);
@@ -13217,7 +13248,7 @@ function pinChatBottom(force) {
           var _vdur = Math.max(1, Math.round(_vt.length / 4));
           c.history.push({ who:'ai', text:_vt, type:'voice', duration:_vdur, time:fmtTime(now()) });
           appendM('ai', _vt, 'voice', _vdur);
-          if (S.settings && S.settings.autoVoice) { try { speak(_vt); } catch (e) {} }
+          if (S.settings && S.settings.autoVoice) { try { speakMM(_vt); } catch (e) {} }
           bubbles = bubbles.slice(1);
         }
       }
@@ -17693,7 +17724,7 @@ function pinChatBottom(force) {
   function startCall(id, video) {
     var c = charById(id); if (!c) return; closeSheet();
     call = { id:id, video:video, out:true, started:false }; renderCall(c, '正在呼叫…');
-    setTimeout(function () { if (!call) return; call.started = true; call.t0 = Date.now(); renderCall(c, '通话中'); startCallTimer(); speak('喂，能听见吗？我是' + c.name + '。'); pushCallMsg(c, (video ? ' 视频通话' : ' 语音通话') + '已接通'); }, 1300);
+    setTimeout(function () { if (!call) return; call.started = true; call.t0 = Date.now(); renderCall(c, '通话中'); startCallTimer(); speakMM('喂，能听见吗？我是' + c.name + '。'); pushCallMsg(c, (video ? ' 视频通话' : ' 语音通话') + '已接通'); }, 1300);
   }
   function renderCall(c, st) {
     var old = $('#call'); if (old) old.remove();
