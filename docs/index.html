@@ -3247,6 +3247,45 @@ body::-webkit-scrollbar,
 .phone .ph-right { flex: 0 0 auto; min-width: 64px; display: flex; justify-content: flex-end; }
 .phone .ph-share:active { opacity: .7; }
 
+
+/* ===== 防溢出层：长串/图片/标签不再撑破容器，正常内容不受影响 ===== */
+.phone .row .body,
+.phone .wx-msg-col,
+.phone .wx-bubble,
+.phone .card .t,
+.phone .card .s { min-width: 0; }
+
+.phone .wx-bubble,
+.phone .card,
+.phone .sheet,
+.phone .row .body,
+.phone .wx-msg-col,
+.phone .upd-notes,
+.phone .wx-transcript {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.phone img,
+.phone video { max-width: 100%; height: auto; }
+
+.phone .chips { flex-wrap: wrap; }
+.phone .wx-sticker {
+  max-width: 100%;
+  overflow: hidden;
+  word-break: break-all;
+  font-size: 42px;
+  line-height: 1.15;
+}
+
+/* 标题 / 昵称过长时截断，不换行撑高导航 */
+.phone .head .title,
+.phone .wx-chat-nav .wx-nav-title,
+.phone .row .t { overflow: hidden; text-overflow: ellipsis; }
+
+/* 弹层内容不超出视口 */
+.phone .sheet { max-height: 84vh; box-sizing: border-box; }
+
 </style>
 <link rel="stylesheet" href="custom/custom.css">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3418,7 +3457,7 @@ body::-webkit-scrollbar,
 
   var KEY = 'taiji_phone_v8';
   // 应用内更新的版本号与官方更新服务器（烧进安装包，用户装完自动生效）
-  var APP_VERSION_CODE = 132;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
+  var APP_VERSION_CODE = 133;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
   var DEFAULT_UPDATE_URL = 'https://syl453.github.io/hex-update';   // 官方更新服务器
 
   /* ============================================================
@@ -4054,7 +4093,8 @@ body::-webkit-scrollbar,
     if (c.remark == null) c.remark = '';
     if (c.nickname == null) c.nickname = '';
     if (c.showAffection == null) c.showAffection = false;   // 是否显示好感度（默认不显示）
-    if (typeof c.manualReply !== 'boolean') c.manualReply = false;   // 手动回复：发完点按钮才回
+    if (typeof c.manualReply !== 'boolean') c.manualReply = false;
+    if (typeof c.imgPrompt !== 'string') c.imgPrompt = '';   // 角色固定形象（生图时锁定）   // 手动回复：发完点按钮才回
     if (!c.proactive || typeof c.proactive !== 'object') c.proactive = { lastAt: 0, gap: 0, streak: 0, log: [] };
     if (!Array.isArray(c.proactive.log)) c.proactive.log = [];
     if (c.mealTimes == null) c.mealTimes = { breakfast: 8, lunch: 12, dinner: 18.5 };
@@ -4438,6 +4478,29 @@ body::-webkit-scrollbar,
       case 'doc-world': pickDoc('world'); break;
       case 'doc-import-go': docImportGo(); break;
       case 'music-share-char': musicShareToChar(); break;
+      case 'img-api-open': imgApiSheet(); break;
+      case 'img-api-save': {
+        var _ia = imgApi();
+        function _v(id) { var e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; }
+        _ia.url = _v('iaUrl').replace(/\/+$/, '');
+        _ia.key = _v('iaKey');
+        _ia.model = _v('iaModel');
+        _ia.size = _v('iaSize');
+        _ia.neg = _v('iaNeg');
+        _ia.tpl = _v('iaTpl');
+        save(); closeSheet(); rerender();
+        toast('生图接口已保存');
+        break;
+      }
+      case 'char-imgprompt-save': {
+        var _ipc = charById(t.getAttribute('data-id'));
+        var _ipe = document.getElementById('chImgPrompt');
+        if (_ipc && _ipe) {
+          _ipc.imgPrompt = String(_ipe.value || '').trim().slice(0, 300);
+          save(); toast(_ipc.imgPrompt ? '形象已锁定，之后生图都会沿用' : '已清空形象设定');
+        }
+        break;
+      }
       case 'voice-ask-go': {
         var _vb = $('#voiceAskBox');
         var _vt2 = _vb ? String(_vb.value || '').trim() : '';
@@ -8815,7 +8878,13 @@ function notebookWidgetHTML(w) {
     } else if (h.type === 'image') {
       body = '<img class="wx-genimg" src="' + esc(h.text) + '" alt="" onclick="openImageViewer(this.src)">';
     } else if (h.type === 'sticker') {
-      body = (h.text || '').indexOf('data:image') === 0 ? '<img class="wx-sticker-img" src="' + h.text + '" onclick="openImageViewer(this.src)">' : '<span class="wx-sticker">' + esc(h.text) + '</span>';
+      var _st = String(h.text || '');
+        var _looksFile = /\.(png|jpe?g|gif|webp|bmp)$/i.test(_st) || _st.length > 60;
+        body = _st.indexOf('data:image') === 0 || /^(https?:|blob:)/.test(_st)
+          ? '<img class="wx-sticker-img" src="' + esc(_st) + '" onclick="openImageViewer(this.src)">'
+          : _looksFile
+            ? '<span class="muted" style="font-size:12.5px">表情已失效，请重新导入</span>'
+            : '<span class="wx-sticker">' + esc(_st) + '</span>';
     } else if (h.type === 'redpacket' || h.type === 'transfer') {
       body = payBubbleHTML(h);
     } else if (h.type === 'loc') {
@@ -9002,6 +9071,12 @@ function pinChatBottom(force) {
       }
       if (buf.trim()) out.push(buf.trim());
       if (out.length > 1) parts = out;
+    }
+    /* 模型偶尔一整句不带标点  按长度硬拆，避免一次糊一大段 */
+    if (parts.length <= 1 && t.length >= 24 && !/[。！？!?…，,]/.test(t)) {
+      var _ch = [], _s = t;
+      while (_s.length) { _ch.push(_s.slice(0, 14)); _s = _s.slice(14); }
+      if (_ch.length > 1) parts = _ch;
     }
     // 只有 1 个字（或标点）的碎片才并回上一条，不要吞掉「嗯。」「怎么了」这种正常的短句
     var merged = [];
@@ -12815,10 +12890,51 @@ function pinChatBottom(force) {
       return res;
     });
   }
+
+  /* 生图独立配置：地址 / Key / 模型 / 尺寸 / 反向词 / 提示词模板 */
+  function imgApiSheet() {
+    var ia = imgApi();
+    sheetSolid('<h3>生图接口</h3>' +
+      '<p class="muted" style="font-size:12px;line-height:1.7;margin:8px 0">留空则沿用上面的 MiniMax 配置。填了独立地址就只走这里，不影响聊天和语音。</p>' +
+      '<div class="field" style="margin-bottom:8px"><label>接口地址</label><input id="iaUrl" value="' + esc(ia.url || '') + '" placeholder="https://api.example.com" style="width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);outline:none;box-sizing:border-box"></div>' +
+      '<div class="field" style="margin-bottom:8px"><label>Key</label><input id="iaKey" value="' + esc(ia.key || '') + '" placeholder="留空沿用主 Key" style="width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);outline:none;box-sizing:border-box"></div>' +
+      '<div class="field" style="margin-bottom:8px"><label>模型</label><input id="iaModel" value="' + esc(ia.model || '') + '" placeholder="留空用 MiniMax-H3-Image" style="width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);outline:none;box-sizing:border-box"></div>' +
+      '<div class="field" style="margin-bottom:8px"><label>尺寸</label><input id="iaSize" value="' + esc(ia.size || '') + '" placeholder="1152x1536" style="width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);outline:none;box-sizing:border-box"></div>' +
+      '<div class="field" style="margin-bottom:8px"><label>反向词 negative</label><input id="iaNeg" value="' + esc(ia.neg || '') + '" placeholder="realistic, photorealistic, real person, photo" style="width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);outline:none;box-sizing:border-box"></div>' +
+      '<div class="field" style="margin-bottom:8px"><label>提示词模板</label><textarea id="iaTpl" placeholder="留空用默认；可用 {角色} {场景} {风格}" style="width:100%;min-height:70px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:13px;line-height:1.6;box-sizing:border-box">' + esc(ia.tpl || '') + '</textarea></div>' +
+      '<div class="chips" style="margin-top:12px"><button class="btn primary" data-a="img-api-save">保存</button><button class="btn" data-a="sheet-close">取消</button></div>');
+  }
+
+  function imgApi() { S.mm = S.mm || {}; if (!S.mm.img || typeof S.mm.img !== 'object') S.mm.img = {}; return S.mm.img; }
   function mmImage(prompt) {
     return new Promise(function (resolve, reject) {
-      if (!mmKeyOk()) { reject(new Error('未配置 MiniMax Key')); return; }
-      mmPost('/v1/images/generations', { model: (S.mm.imageModel || 'MiniMax-H3-Image'), prompt: String(prompt || ''), size: '1152x1536', n: 1, response_format: 'url' }).then(function (res) {
+      var ia = imgApi();
+      var key = ia.key || (S.mm && S.mm.key) || '';
+      if (!key) { reject(new Error('未配置生图 Key')); return; }
+      var body = {
+        model: ia.model || (S.mm && S.mm.imageModel) || 'MiniMax-H3-Image',
+        prompt: String(prompt || ''),
+        size: ia.size || '1152x1536',
+        n: 1,
+        response_format: 'url'
+      };
+      if (ia.neg) body.negative_prompt = String(ia.neg);
+      /* 配了独立地址就直接打那个地址，否则走默认 MiniMax 通道 */
+      var base = String(ia.url || '').replace(/\/+$/, '');
+      if (base) {
+        fetch(base + '/v1/images/generations', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }).then(function (r) { return r.json(); }).then(function (j) {
+          var it = j && j.data && j.data[0];
+          var u = (it && (it.url || it.b64_json)) || (j && j.data && j.data[0] && j.data[0].url);
+          if (!u) { reject(new Error('生图失败')); return; }
+          resolve(u);
+        }).catch(reject);
+        return;
+      }
+      mmPost('/v1/images/generations', body).then(function (res) {
         var j = res.j;
         var it = j && j.data && j.data[0];
         if (!it || !it.url) { reject(new Error('生图失败')); return; }
@@ -12921,17 +13037,24 @@ function pinChatBottom(force) {
     return '第一人称视角，手机随手拍，轻微手持感，画面里只有一只手入镜';
   }
 
+  /* 生图硬性风格约束：只允许 3D 建模的二次元形象，禁止真人/写实 */
+  var IMG_HARD_RULE = '风格硬性要求：3D 建模的二次元角色，游戏 CG 质感，风格化五官与材质；禁止真人照片、禁止写实摄影、禁止真实人物、禁止真人皮肤与真实人脸比例。';
+  var IMG_BAN_WORDS = /真人|写实|照片|摄影|真实人物|自拍真实|photo|photoreal|realistic|real person|photograph/gi;
+  function sanitizeImgSubject(s) { return String(s || '').replace(IMG_BAN_WORDS, '').replace(/，{2,}/g, '，'); }
+
   function mmImagePrompt(c, userText, aiText, opt) {
     opt = opt || {};
     var cfg = imgCfg();
     var view = imgPickView(c, opt.view);
-    var subject = String(opt.subject || aiText || userText || '')
+    var subject = sanitizeImgSubject(String(opt.subject || aiText || userText || ''))
       .replace(/\s+/g, ' ')
       .replace(/[。！？!?；;，,、]+/g, '，')
       .replace(/，{2,}/g, '，')
       .replace(/^[，\s]+|[，\s]+$/g, '')
       .slice(0, 120);
     var parts = [];
+    parts.push(IMG_HARD_RULE);
+    if (c && c.imgPrompt) parts.push('角色固定形象（每次都必须一致）：' + String(c.imgPrompt).slice(0, 220));
     parts.push(imgViewLine(view, c));
     parts.push('画面：' + subject);
     parts.push('光线：' + imgLightNow());
@@ -12939,6 +13062,13 @@ function pinChatBottom(force) {
     var wv = imgWorldVisual(c);
     if (wv) parts.push('世界设定：' + wv);
     parts.push(imgStyleSuffix(cfg));
+    var _tpl = (imgApi().tpl || '').trim();
+    if (_tpl) {
+      var _scene = parts.slice(2).join('，');
+      return _tpl.replace(/\{角色\}/g, (c && c.imgPrompt) || (c && c.name) || '角色')
+                 .replace(/\{场景\}/g, subject || _scene)
+                 .replace(/\{风格\}/g, imgStyleSuffix(cfg));
+    }
     return parts.join('，');
   }
   function genChatImage(c, userText, aiText, manual, hint) {
@@ -14880,6 +15010,12 @@ function pinChatBottom(force) {
         '<p class="muted" style="font-size:12px;margin:0 0 12px;line-height:1.7">写得越具体，TA 越像你想象的样子。也可以粘贴一整段人设，让 Hex 自动识别分类填好。</p>' +
         '<button class="btn block" data-a="persona-auto" style="margin-bottom:10px"> 粘贴完整人设，自动识别分类</button>' +
         '<button class="btn block" data-a="doc-persona" style="margin-bottom:12px"> 从文档导入（txt / md / json）</button>' +
+        '<div class="card" style="padding:14px 16px;margin-top:14px">' +
+          '<h3 style="margin:0 0 6px">形象设定（生图用）</h3>' +
+          '<p class="muted" style="font-size:12px;line-height:1.6;margin:0 0 8px">写清 TA 的样子（发色/瞳色/服装/气质）。锁定后，之后每次生图都会沿用同一个形象，不会越画越不像。</p>' +
+          '<textarea id="chImgPrompt" data-id="' + ((c && c.id) || '') + '" placeholder="例如：银灰短发，浅金色瞳孔，黑色高领毛衣，冷感少年，身材清瘦" style="width:100%;min-height:76px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:13px;line-height:1.6;box-sizing:border-box">' + esc((c && c.imgPrompt) || '') + '</textarea>' +
+          '<button class="btn block" data-a="char-imgprompt-save" data-id="' + ((c && c.id) || '') + '" style="margin-top:10px">锁定形象</button>' +
+        '</div>' +
         personaField('个人资料', 'chProfile', val('pProfile'), '如：冷淡但心软，说话很短，讨厌被敷衍，习惯用「嗯」开头', 96) +
         personaField('个人外貌', 'chLooks', val('pLooks'), '如：银灰色短发，常穿黑色卫衣，左手有疤', 56) +
         personaField('个人喜好', 'chLikes', val('pLikes'), '如：喜欢雨天、黑咖啡、深夜散步；讨厌吵闹和香菜', 56) +
@@ -15770,6 +15906,7 @@ function pinChatBottom(force) {
       '<div class="card"><h3>主动消息节奏</h3><p class="muted" style="font-size:12px;margin:0 0 10px">角色会按人设、你们的关系和聊天活跃度自行调整频率，不需要设上限。</p>' +
         '<div class="field" style="margin-bottom:10px"><label>基础间隔（分钟，15~180）</label><input id="proBase" type="number" min="15" max="180" value="' + (S.settings.proactiveBase || 45) + '" style="width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);outline:none;box-sizing:border-box"></div>' +
         '<button class="btn block" data-a="proactive-base-save">保存间隔</button>' +
+        '<button class="btn block" data-a="img-api-open" style="margin-top:10px">生图接口（可单独配置）</button>' +
         '<div class="row" style="border:0;padding:0;margin-top:12px"><div class="body"><div class="t">夜间静默</div><div class="s">23:30 ~ 07:00 不主动打扰</div></div><span data-a="toggle" data-v="quietHours">' + toggleHtml(S.settings.quietHours !== false) + '</span></div>' +
       '</div>' +
       '<div class="card" style="padding:12px 20px"><h3 style="padding:6px 0 6px"> 通话记录</h3>' + (log || '<p class="muted">还没有通话记录。</p>') + '</div>';
@@ -21185,7 +21322,8 @@ function pinChatBottom(force) {
     if (!pool.length) return;
     var c = pool[Math.floor(Math.random() * pool.length)];
     var ms = shopOf().myShop;
-    var src = (ms.items && ms.items.length) ? ms.items : [{ gid: 'g1', name: '小摆件', price: 18 }];
+    if (!(ms.items && ms.items.length)) return;   // 店里没货就不该有订单
+    var src = ms.items;
     var g = src[Math.floor(Math.random() * src.length)];
     var total = g.price;
     ms.revenue = (ms.revenue || 0) + total;
