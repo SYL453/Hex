@@ -3301,6 +3301,29 @@ body::-webkit-scrollbar,
 .phone .album img,
 .phone .imgview img { max-width: none; max-height: none; }
 
+
+/* ===== 聊天页顶部：标题真正居中 + 图标尺寸统一 ===== */
+.phone .wx-chat-nav { position: relative; }
+.phone .wx-chat-nav .wx-nav-mid {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 56%; text-align: center; pointer-events: none;
+}
+.phone .wx-chat-nav .wx-nav-mid .wx-nav-title,
+.phone .wx-chat-nav .wx-nav-mid .wx-nav-sub { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 搜索 / 更多：统一图标大小，去掉叠圈感 */
+.phone .wx-chat-nav .wx-nav-more,
+.phone .wx-chat-nav .wx-nav-search {
+  width: 36px; height: 36px; min-width: 36px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+}
+.phone .wx-chat-nav .wx-nav-more svg,
+.phone .wx-chat-nav .wx-nav-search svg { width: 19px; height: 19px; display: block; }
+.phone .wx-chat-nav .wx-nav-search { background: transparent; margin-left: auto; }
+.phone .wx-chat-nav .wx-nav-back { margin-right: auto; }
+.phone .wx-chat-nav .wx-nav-search svg { stroke-width: 1.8; }
+
 </style>
 <link rel="stylesheet" href="custom/custom.css">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3472,7 +3495,7 @@ body::-webkit-scrollbar,
 
   var KEY = 'taiji_phone_v8';
   // 应用内更新的版本号与官方更新服务器（烧进安装包，用户装完自动生效）
-  var APP_VERSION_CODE = 134;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
+  var APP_VERSION_CODE = 135;   // 与 AndroidManifest / build 脚本里的 versionCode 保持一致
   var DEFAULT_UPDATE_URL = 'https://syl453.github.io/hex-update';   // 官方更新服务器
 
   /* ============================================================
@@ -3506,7 +3529,7 @@ body::-webkit-scrollbar,
   function seed() {
     return {
       theme: 'lavender',
-      settings: { lock:true, pin:'1234', unlockMode:'pin', pattern:'0,1,2', proactive:true, aiBlock:true, perception:true, kick:false, offline:false, groupChatter:true, echoUser:true, circadian:true, sleepDefer:true, charMoments:true, blockedReach:true, lockBlood:true, readReceipt:'check', dateAware:'auto', lockNotif:true, charVoice:'sometimes', autoVoice:false, voiceTranscript:false, proactiveBase:45, quietHours:true, favorMode:true, callMode:'full', albumCompress:true, charSnoop:false, healthAI:true, calAI:true, darkMode:'off' },
+      settings: { lock:true, pin:'1234', unlockMode:'pin', pattern:'0,1,2', proactive:true, aiBlock:true, perception:true, kick:false, offline:false, groupChatter:true, echoUser:true, circadian:true, sleepDefer:true, charMoments:true, blockedReach:true, lockBlood:true, readReceipt:'check', dateAware:'auto', lockNotif:true, charVoice:'sometimes', autoVoice:false, voiceTranscript:false, voiceSpeak:false, ttsFallback:false, proactiveBase:45, quietHours:true, favorMode:true, callMode:'full', albumCompress:true, charSnoop:false, healthAI:true, calAI:true, darkMode:'off' },
       me: { name:'我', avatar: DEFAULT_AVATAR, signature: '今天也要慢慢来。', phone: (function(){ var s=['170','171','177','178','179'][Math.floor(Math.random()*5)]; var t=''; for(var i=0;i<8;i++) t+=Math.floor(Math.random()*10); return s+t; })(), persona: '' },
       apiConfig: { url: 'https://api.openai.com/v1', key: '', model: 'gpt-3.5-turbo' },
       mm: { key: '', base: 'https://api.minimax.io', ttsModel: 'speech-2.8-hd', voiceId: 'Chinese (Mandarin)_Lyrical_Voice', voiceEnabled: true, imageEnabled: false, imageModel: 'MiniMax-H3-Image' },
@@ -3622,6 +3645,8 @@ body::-webkit-scrollbar,
     if (['off','sometimes','always'].indexOf(out.settings.charVoice) < 0) out.settings.charVoice = 'sometimes';
     if (typeof out.settings.autoVoice !== 'boolean') out.settings.autoVoice = false;
     if (typeof out.settings.voiceTranscript !== 'boolean') out.settings.voiceTranscript = false;
+    if (typeof out.settings.voiceSpeak !== 'boolean') out.settings.voiceSpeak = false;
+    if (typeof out.settings.ttsFallback !== 'boolean') out.settings.ttsFallback = false;
     if (typeof out.settings.quietHours !== 'boolean') out.settings.quietHours = true;
     if (typeof out.settings.proactiveBase !== 'number' || !(out.settings.proactiveBase > 0)) out.settings.proactiveBase = 45;
     if (typeof out.settings.favorMode !== 'boolean') out.settings.favorMode = true;
@@ -4493,6 +4518,22 @@ body::-webkit-scrollbar,
       case 'doc-world': pickDoc('world'); break;
       case 'doc-import-go': docImportGo(); break;
       case 'music-share-char': musicShareToChar(); break;
+      case 'msg-edit-save': {
+        var _emi = (_editMi >= 0) ? _editMi : parseInt(t.getAttribute('data-v'), 10);
+        var _ebox = document.getElementById('msgEditBox');
+        var _er = msgAt(_emi);
+        if (_er && _ebox) {
+          var _et = String(_ebox.value || '').trim();
+          if (!_et) { toast('内容不能为空'); break; }
+          _er.h.text = _et;
+          _er.h.edited = true;
+          if (_er.h.who === 'ai') { _er.c.memAt = Math.min(_er.c.memAt || 0, _emi); }
+          save(); closeSheet(); render(); toast('已修改');
+          _editMi = -1;
+        }
+        break;
+      }
+      case 'msg-edit-open': msgEditSheet(parseInt(t.getAttribute('data-v'), 10)); break;
       case 'img-api-open': imgApiSheet(); break;
       case 'img-api-save': {
         var _ia = imgApi();
@@ -5255,7 +5296,10 @@ body::-webkit-scrollbar,
         var _vmi = parseInt(t.getAttribute('data-mi'), 10);
         var _vh = chatCur && chatCur.history && chatCur.history[_vmi];
         if (_vh && _vh.audio) { try { var _au = new Audio(_vh.audio); _au.play().catch(function () {}); } catch (e) {} }
-        else if (_vh && _vh.text) speakMM(_vh.text);
+        else if (_vh && _vh.text) {
+          if (S.settings && S.settings.voiceSpeak) speakMM(_vh.text);
+          else toast('朗读已关闭，可在设置里打开');
+        }
         break;
       }
       case 'mm-config': mmConfigSheet(); break;
@@ -12885,8 +12929,12 @@ function pinChatBottom(force) {
     } catch (e) { if (onEnd) onEnd(); return null; }
   }
   function speakMM(text, onEnd, voiceId) {
-    if (!mmReady()) { try { speak(text); } catch (e) {} if (onEnd) setTimeout(onEnd, 800); return; }
-    mmTTS(text, voiceId).then(function (url) { mmPlayURL(url, onEnd); }).catch(function () { try { speak(text); } catch (e) {} if (onEnd) onEnd && onEnd(); });
+    var fb = !!(S.settings && S.settings.ttsFallback);
+    if (!mmReady()) { if (fb) { try { speak(text); } catch (e) {} } if (onEnd) setTimeout(onEnd, 300); return; }
+    mmTTS(text, voiceId).then(function (url) { mmPlayURL(url, onEnd); }).catch(function () {
+      if (fb) { try { speak(text); } catch (e) {} }
+      if (onEnd) onEnd && onEnd();
+    });
   }
   function mmASR(blob) {
     return new Promise(function (resolve, reject) {
@@ -13418,7 +13466,7 @@ function pinChatBottom(force) {
           var _vdur = Math.max(1, Math.round(_vt.length / 4));
           c.history.push({ who:'ai', text:_vt, type:'voice', duration:_vdur, time:fmtTime(now()) });
           appendM('ai', _vt, 'voice', _vdur);
-          if (S.settings && S.settings.autoVoice) { try { speakMM(_vt); } catch (e) {} }
+          if (S.settings && S.settings.autoVoice && S.settings.voiceSpeak) { try { speakMM(_vt); } catch (e) {} }
           bubbles = bubbles.slice(1);
         }
       }
@@ -13612,7 +13660,10 @@ function pinChatBottom(force) {
     bd.className = 'wx-ctx-backdrop'; bd.id = 'wxCtxBackdrop'; bd.setAttribute('data-a', 'ctx-close');
     var menu = document.createElement('div');
     menu.className = 'wx-ctxmenu'; menu.id = 'wxCtxMenu';
-    menu.innerHTML = items.map(function (it) {
+    var _editHead = ((r.h.type === 'text' || !r.h.type) && r.h.text)
+      ? '<div class="wx-ctx-item" data-a="msg-edit-open" data-v="' + mi + '"><span class="wx-ctx-ico">' + licon('edit') + '</span><b>编辑</b></div>'
+      : '';
+    menu.innerHTML = _editHead + items.map(function (it) {
       return '<div class="wx-ctx-item" data-a="msg-ctx" data-v="' + mi + '" data-k="' + it.k + '">' +
         '<span class="wx-ctx-ico">' + it.icon + '</span><b>' + it.label + '</b></div>';
     }).join('') + '<i class="wx-ctx-arrow"></i>';
@@ -14101,6 +14152,35 @@ function pinChatBottom(force) {
     c.unread = (c.unread || 0) + 1;
     save();
     if (view.name === 'chat_window' && chatCur && chatCur.id === c.id) appendM('ai', line, 'text');
+  }
+
+
+  /* 编辑消息：自己/角色都能改；改角色的会回退记忆游标，下次重新识别 */
+  var _editMi = -1;
+  function doMsgEdit(mi) {
+    var box = document.getElementById('msgEditBox');
+    var r = msgAt(mi);
+    if (!r || !box) return;
+    var v = String(box.value || '').trim();
+    if (!v) { toast('内容不能为空'); return; }
+    r.h.text = v; r.h.edited = true;
+    if (r.h.who === 'ai') r.c.memAt = Math.min(r.c.memAt || 0, parseInt(mi, 10) || 0);
+    save(); closeSheet(); render(); toast('已修改');
+  }
+  function msgEditSheet(mi) {
+    var r = msgAt(mi); if (!r) return;
+    _editMi = parseInt(mi, 10);
+    if (r.h.type && r.h.type !== 'text') { toast('这条消息不能编辑'); closeCtxMenu(); return; }
+    closeCtxMenu();
+    var who = r.h.who === 'me' ? '我' : (r.c.isGroup ? r.c.name : dispName(r.c));
+    sheetSolid('<h3>编辑消息</h3>' +
+      '<p class="muted" style="font-size:12px;line-height:1.6;margin:6px 0">修改「' + esc(who) + '」的这条消息。改角色的消息后，这段对话会被重新识别一次记忆。</p>' +
+      '<textarea id="msgEditBox" style="width:100%;min-height:110px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:14px;line-height:1.6;box-sizing:border-box">' + esc(r.h.text || '') + '</textarea>' +
+      '<div class="chips" style="margin-top:12px"><button class="btn primary" id="msgEditSaveBtn">保存修改</button><button class="btn" data-a="sheet-close">取消</button></div>');
+    setTimeout(function () {
+      var _b = document.getElementById('msgEditSaveBtn');
+      if (_b) _b.addEventListener('click', function () { doMsgEdit(mi); });
+    }, 30);
   }
 
   function stealSticker(mi) {
@@ -15941,7 +16021,9 @@ function pinChatBottom(force) {
         [['off','不发'],['sometimes','偶尔（默认）'],['always','总是']].map(function (o) {
           return '<span class="chip' + (((S.settings && S.settings.charVoice) || 'sometimes') === o[0] ? ' sel' : '') + '" data-a="voice-rate" data-v="' + o[0] + '">' + o[1] + '</span>';
         }).join('') + '</div>' +
-        '<div class="row" style="border:0;padding:0;margin-top:12px"><div class="body"><div class="t">语音自动播放</div><div class="s">收到角色语音时自动朗读</div></div><span data-a="toggle" data-v="autoVoice">' + toggleHtml(S.settings.autoVoice === true) + '</span></div>' +
+        '<div class="row" style="border:0;padding:0;margin-top:12px"><div class="body"><div class="t">朗读角色语音</div><div class="s">关闭时只显示文字，不发声</div></div><span data-a="toggle" data-v="voiceSpeak">' + toggleHtml(S.settings.voiceSpeak === true) + '</span></div>' +
+        (S.settings.voiceSpeak ? '<div class="row" style="border:0;padding:0;margin-top:6px"><div class="body"><div class="t">自动播放</div><div class="s">收到即播放，不用点</div></div><span data-a="toggle" data-v="autoVoice">' + toggleHtml(S.settings.autoVoice === true) + '</span></div>' : '') +
+        '<div class="row" style="border:0;padding:0;margin-top:6px"><div class="body"><div class="t">接口不可用时用手机语音</div><div class="s">默认关；开了会用系统 TTS 兜底</div></div><span data-a="toggle" data-v="ttsFallback">' + toggleHtml(S.settings.ttsFallback === true) + '</span></div>' +
         '<div class="row" style="border:0;padding:0;margin-top:6px"><div class="body"><div class="t">显示语音文字</div><div class="s">角色发语音时，下面附一行转写</div></div><span data-a="toggle" data-v="voiceTranscript">' + toggleHtml(S.settings.voiceTranscript === true) + '</span></div>' +
       '</div>' +
       '<div class="card"><h3>主动消息节奏</h3><p class="muted" style="font-size:12px;margin:0 0 10px">角色会按人设、你们的关系和聊天活跃度自行调整频率，不需要设上限。</p>' +
